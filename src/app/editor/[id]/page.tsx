@@ -20,10 +20,11 @@ import {
   FileText,
   PlaySquare,
   Loader2,
+  Languages,
 } from "lucide-react";
 import { Badge, Button, Card, Input } from "@/components/ui/primitives";
 import { triggerTranscriptDownload, type ExportFormat } from "@/lib/export";
-import { getLanguageMeta } from "@/lib/languages";
+import { getLanguageMeta, SUPPORTED_LANGUAGES } from "@/lib/languages";
 import type { LearningDocument, TranscriptSegment } from "@/lib/types";
 import { cn, formatTimestamp } from "@/lib/utils";
 
@@ -51,6 +52,8 @@ export default function EditorPage() {
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("txt");
+  const [targetLang, setTargetLang] = useState("kn");
+  const [translating, setTranslating] = useState(false);
 
   useEffect(() => {
     if (!docId) return;
@@ -198,6 +201,33 @@ export default function EditorPage() {
     triggerTranscriptDownload(mergedDoc, exportFormat);
   };
 
+  const handleTranslate = async () => {
+    if (!doc) return;
+    setTranslating(true);
+    setError(null);
+    setSaveNotice(null);
+    try {
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ documentId: doc.id, targetLanguage: targetLang }),
+      });
+      const data = await res.json();
+      if (res.ok && data.document) {
+        setDoc(data.document);
+        setSegments(data.document.segments || []);
+        setSaveNotice(`Translated to ${getLanguageMeta(targetLang).name} (${data.provider}).`);
+        setTimeout(() => setSaveNotice(null), 3000);
+      } else {
+        setError(data.error || "Translation failed.");
+      }
+    } catch {
+      setError("Network error while translating.");
+    } finally {
+      setTranslating(false);
+    }
+  };
+
   const matchingCount = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return 0;
@@ -280,6 +310,34 @@ export default function EditorPage() {
             >
               <Download className="h-3.5 w-3.5" />
               Download
+            </button>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+            <select
+              value={targetLang}
+              onChange={(e) => setTargetLang(e.target.value)}
+              className="h-8 bg-white px-2 text-xs font-medium text-slate-700 focus:outline-none border-r border-slate-200"
+              aria-label="Target translation language"
+            >
+              {SUPPORTED_LANGUAGES.filter((l) => l.code !== "auto").map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleTranslate}
+              disabled={translating}
+              className="inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
+            >
+              {translating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Languages className="h-3.5 w-3.5" />
+              )}
+              Translate
             </button>
           </div>
 
