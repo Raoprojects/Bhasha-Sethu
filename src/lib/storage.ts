@@ -1,10 +1,13 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getConfiguredEnv } from "./env";
 import type { AppSettings, IntegrationStatus, LearningDocument } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "bhasha-sethu-data")
+  : path.join(process.cwd(), ".data");
 const DOCS_FILE = path.join(DATA_DIR, "documents.json");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
