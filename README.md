@@ -92,13 +92,27 @@ flowchart LR
 
 ---
 
-## 🛠️ Quick Start (Local Development)
+## 🛠️ Quick Start
 
-### 1. Prerequisites
+### Option A: One-Command Start with Docker (No `.env` or API Keys Required)
+
+```bash
+git clone https://github.com/Raoprojects/Bhasha-Sethu.git
+cd Bhasha-Sethu
+docker compose up --build
+```
+
+Open **[http://localhost:3000](http://localhost:3000)** in your browser. All core workspace features start immediately with local `.data/` persistence and no secret keys.
+
+---
+
+### Option B: Run Locally with Node.js
+
+#### 1. Prerequisites
 - **Node.js 20+** and **npm**
 - **Git**
 
-### 2. Clone & Install
+#### 2. Clone & Install
 ```bash
 git clone https://github.com/Raoprojects/Bhasha-Sethu.git
 cd Bhasha-Sethu
@@ -106,52 +120,52 @@ npm install
 ```
 > **Windows PowerShell note:** If script execution is restricted, use `npm.cmd install`, `npm.cmd run dev`, etc.
 
-### 3. Configure Environment Variables
-Copy `.env.example` to `.env.local`:
+#### 3. Configure Environment Variables *(Optional)*
+Bhasha Sethu starts **without** a `.env` file. If you want to attach external AI or storage providers, copy `.env.example` to `.env.local`:
 ```bash
 cp .env.example .env.local
 ```
 
-Configure only the integrations you want to use:
+Replace the placeholder values for the integrations you want to enable:
 
 ```env
-# Speech-to-Text (Whisper) — attach GROQ_API_KEY, OPENAI_API_KEY, or WHISPER_API_URL
-GROQ_API_KEY=
+# Speech-to-Text (Whisper) — optional (audio uploads save as needs_transcription if unset)
+GROQ_API_KEY=your_groq_api_key_here
 GROQ_WHISPER_MODEL=whisper-large-v3-turbo
-OPENAI_API_KEY=
+OPENAI_API_KEY=your_openai_api_key_here
 OPENAI_WHISPER_MODEL=whisper-1
-WHISPER_API_URL=
-WHISPER_API_KEY=
+WHISPER_API_URL=your_custom_whisper_url_here
+WHISPER_API_KEY=your_custom_whisper_api_key_here
 WHISPER_MODEL=whisper-1
 
-# Learning Assistant LLM (Optional — falls back to Local Extractive Mode if unset)
-GEMINI_API_KEY=
+# Learning Assistant LLM — optional (falls back to Local Extractive Mode if unset)
+GEMINI_API_KEY=your_gemini_api_key_here
 GEMINI_MODEL=gemini-3.1-flash-lite-preview
 OPENAI_MODEL=gpt-4o-mini
 GROQ_MODEL=openai/gpt-oss-120b
 
-# Supabase Database & Storage (Optional — stores everything locally in .data/ if unset)
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
+# Supabase Database & Storage — optional (stores data locally in .data/ if unset)
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key_here
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
 
-# Wispr Flow (Optional — falls back to browser Web Speech API)
-WISPR_FLOW_API_URL=
-WISPR_FLOW_API_KEY=
+# Wispr Flow — optional (falls back to browser Web Speech API if unset)
+WISPR_FLOW_API_URL=your_wispr_flow_api_url_here
+WISPR_FLOW_API_KEY=your_wispr_flow_api_key_here
 ```
 
-> **Zero-Key Local Mode:** Bhasha Sethu works without external APIs using `.data/` persistence, `unpdf` PDF extraction, YouTube public captions, browser Web Speech API, and the Local Extractive Engine.
+> **Zero-Key Local Mode:** Bhasha Sethu works without external APIs or a `.env` file using `.data/` persistence, `unpdf` PDF extraction, YouTube public captions, browser Web Speech API, and the Local Extractive Engine. Features requiring external keys display clear configuration status in Settings and Upload results.
 
 #### Optional: Supabase Setup
 If connecting Supabase, run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor to provision the `documents` table and `bhasha-sethu-media` storage bucket.
 
-### 4. Run Locally
+#### 4. Run Locally
 ```bash
 npm run dev
 ```
 Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
-### 5. Production Build & Lint
+#### 5. Production Build & Lint
 ```bash
 npm run lint
 npm run build

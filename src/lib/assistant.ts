@@ -1,3 +1,4 @@
+import { getConfiguredEnv } from "./env";
 import type { LearningDocument } from "./types";
 
 export interface AssistantTurn {
@@ -259,13 +260,13 @@ Content:
 ${selectedContext}`;
 
   const userPrompt = question;
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const geminiKey = process.env.GEMINI_API_KEY;
-  const groqKey = process.env.GROQ_API_KEY;
+  const openaiKey = getConfiguredEnv("OPENAI_API_KEY");
+  const geminiKey = getConfiguredEnv("GEMINI_API_KEY");
+  const groqKey = getConfiguredEnv("GROQ_API_KEY");
   const providerErrors: string[] = [];
 
   if ((preferredProvider === "gemini" || preferredProvider === "auto") && geminiKey) {
-    const geminiModel = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+    const geminiModel = getConfiguredEnv("GEMINI_MODEL") || DEFAULT_GEMINI_MODEL;
     try {
       const geminiContents = [
         ...trimmedHistory.map((h) => ({
@@ -313,7 +314,7 @@ ${selectedContext}`;
   }
 
   if ((preferredProvider === "openai" || preferredProvider === "auto") && openaiKey) {
-    const openaiModel = process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL;
+    const openaiModel = getConfiguredEnv("OPENAI_MODEL") || DEFAULT_OPENAI_MODEL;
     const result = await callOpenAICompatibleChat({
       endpoint: "https://api.openai.com/v1/chat/completions",
       apiKey: openaiKey,
@@ -329,7 +330,7 @@ ${selectedContext}`;
   }
 
   if ((preferredProvider === "groq" || preferredProvider === "auto") && groqKey) {
-    const groqModel = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+    const groqModel = getConfiguredEnv("GROQ_MODEL") || DEFAULT_GROQ_MODEL;
     const result = await callOpenAICompatibleChat({
       endpoint: "https://api.groq.com/openai/v1/chat/completions",
       apiKey: groqKey,

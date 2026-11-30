@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getConfiguredEnv } from "./env";
 import { splitAudioIntoChunks } from "./media";
 import type { TranscriptSegment, WordConfidence } from "./types";
 
@@ -160,9 +161,9 @@ export async function transcribeWithWhisper(
     preferredProvider?: "auto" | "openai" | "groq" | "custom";
   }
 ): Promise<WhisperTranscriptionResult> {
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const groqKey = process.env.GROQ_API_KEY;
-  const customUrl = process.env.WHISPER_API_URL;
+  const openaiKey = getConfiguredEnv("OPENAI_API_KEY");
+  const groqKey = getConfiguredEnv("GROQ_API_KEY");
+  const customUrl = getConfiguredEnv("WHISPER_API_URL");
 
   let endpoint = "";
   let apiKey = "";
@@ -171,16 +172,16 @@ export async function transcribeWithWhisper(
   const pref = options.preferredProvider || "auto";
   if ((pref === "custom" || pref === "auto") && customUrl) {
     endpoint = customUrl;
-    apiKey = process.env.WHISPER_API_KEY || "";
-    model = process.env.WHISPER_MODEL || "whisper-1";
+    apiKey = getConfiguredEnv("WHISPER_API_KEY") || "";
+    model = getConfiguredEnv("WHISPER_MODEL") || "whisper-1";
   } else if ((pref === "groq" || pref === "auto") && groqKey) {
     endpoint = "https://api.groq.com/openai/v1/audio/transcriptions";
     apiKey = groqKey;
-    model = process.env.GROQ_WHISPER_MODEL || "whisper-large-v3-turbo";
+    model = getConfiguredEnv("GROQ_WHISPER_MODEL") || "whisper-large-v3-turbo";
   } else if ((pref === "openai" || pref === "auto") && openaiKey) {
     endpoint = "https://api.openai.com/v1/audio/transcriptions";
     apiKey = openaiKey;
-    model = process.env.OPENAI_WHISPER_MODEL || "whisper-1";
+    model = getConfiguredEnv("OPENAI_WHISPER_MODEL") || "whisper-1";
   }
 
   if (!endpoint) {

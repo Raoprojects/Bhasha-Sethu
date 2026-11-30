@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getConfiguredEnv } from "./env";
 import type { AppSettings, IntegrationStatus, LearningDocument } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -20,10 +21,10 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 function getSupabaseClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = getConfiguredEnv("NEXT_PUBLIC_SUPABASE_URL");
   const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    getConfiguredEnv("SUPABASE_SERVICE_ROLE_KEY") ||
+    getConfiguredEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY");
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -272,16 +273,16 @@ export function getIntegrationStatus(): IntegrationStatus {
 
   return {
     supabaseConfigured: Boolean(
-      process.env.NEXT_PUBLIC_SUPABASE_URL &&
-        (process.env.SUPABASE_SERVICE_ROLE_KEY ||
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+      getConfiguredEnv("NEXT_PUBLIC_SUPABASE_URL") &&
+        (getConfiguredEnv("SUPABASE_SERVICE_ROLE_KEY") ||
+          getConfiguredEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY"))
     ),
-    openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
-    groqConfigured: Boolean(process.env.GROQ_API_KEY),
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
-    customWhisperConfigured: Boolean(process.env.WHISPER_API_URL),
+    openaiConfigured: Boolean(getConfiguredEnv("OPENAI_API_KEY")),
+    groqConfigured: Boolean(getConfiguredEnv("GROQ_API_KEY")),
+    geminiConfigured: Boolean(getConfiguredEnv("GEMINI_API_KEY")),
+    customWhisperConfigured: Boolean(getConfiguredEnv("WHISPER_API_URL")),
     wisprFlowConfigured: Boolean(
-      process.env.WISPR_FLOW_API_URL && process.env.WISPR_FLOW_API_KEY
+      getConfiguredEnv("WISPR_FLOW_API_URL") && getConfiguredEnv("WISPR_FLOW_API_KEY")
     ),
     ffmpegAvailable,
   };
