@@ -14,6 +14,7 @@ import {
   ArrowRight,
   FileText,
   Video,
+  Sparkles,
 } from "lucide-react";
 import { Card, Badge, Button } from "@/components/ui/primitives";
 import { getLanguageMeta } from "@/lib/languages";
@@ -87,28 +88,28 @@ export default function DashboardPage() {
       description: "MP3, WAV, M4A, MP4, MOV, PDF, or TXT files",
       href: "/transcribe?tab=upload",
       icon: Upload,
-      accent: "bg-blue-600 text-white",
+      accent: "bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-sm shadow-blue-600/20",
     },
     {
       title: "Paste YouTube Link",
       description: "Extract metadata & accessible captions",
       href: "/transcribe?tab=youtube",
       icon: PlaySquare,
-      accent: "bg-indigo-600 text-white",
+      accent: "bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-sm shadow-rose-500/20",
     },
     {
       title: "Record with Voice",
       description: "Dictate naturally in your regional language",
       href: "/transcribe?tab=voice",
       icon: Mic,
-      accent: "bg-blue-600 text-white",
+      accent: "bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-600/20",
     },
     {
       title: "New Transcription",
       description: "Open the full transcription workspace",
       href: "/transcribe",
       icon: FilePlus2,
-      accent: "bg-indigo-600 text-white",
+      accent: "bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-600/20",
     },
   ];
 
@@ -133,40 +134,57 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Your Learning Workspace
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Turn your learning materials into accessible text.
-          </p>
+      {/* Hero Banner */}
+      <section className="relative overflow-hidden rounded-2xl border border-indigo-100 bg-gradient-to-br from-white via-blue-50/50 to-indigo-50/80 p-6 sm:p-7 shadow-[0_2px_10px_rgba(37,99,235,0.06)]">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200/80 bg-white/90 px-3 py-1 text-[11px] font-medium text-indigo-700 shadow-2xs">
+              <Sparkles className="h-3 w-3 text-indigo-600" />
+              Voice-First Multilingual Learning Workspace
+            </div>
+            <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900">
+              Your Learning Workspace
+            </h1>
+            <p className="text-sm text-slate-600 max-w-xl">
+              Turn lectures, YouTube videos, PDFs, and regional voice notes into searchable transcripts and AI study guides.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link href="/assistant">
+              <Button variant="outline" size="md">
+                <Sparkles className="h-4 w-4 text-indigo-600" />
+                Ask Assistant
+              </Button>
+            </Link>
+            <Link href="/transcribe">
+              <Button size="md">
+                <FilePlus2 className="h-4 w-4" />
+                New Transcription
+              </Button>
+            </Link>
+          </div>
         </div>
-        <Link href="/transcribe">
-          <Button size="md">
-            <FilePlus2 className="h-4 w-4" />
-            New Transcription
-          </Button>
-        </Link>
-      </div>
+      </section>
 
       {/* Compact Statistic Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
-            <Card key={stat.label} className="p-4 flex items-center justify-between h-24">
+            <Card
+              key={stat.label}
+              className="p-4 flex items-center justify-between h-24 transition-all hover:border-slate-300/90 hover:shadow-sm"
+            >
               <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-500 truncate">
                   {stat.label}
                 </p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
                   {loading ? "—" : stat.value}
                 </p>
               </div>
               <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${stat.tone}`}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-black/5 ${stat.tone}`}
               >
                 <Icon className="h-5 w-5" />
               </div>
@@ -181,20 +199,20 @@ export default function DashboardPage() {
           const Icon = action.icon;
           return (
             <Link key={action.title} href={action.href} className="group block">
-              <Card className="p-4 h-36 flex flex-col justify-between transition-all hover:border-blue-300 hover:shadow-sm">
+              <Card className="p-5 h-38 flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300/90 hover:shadow-md hover:shadow-blue-600/5">
                 <div className="flex items-start justify-between gap-3">
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${action.accent}`}
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105 ${action.accent}`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className="h-4.5 w-4.5" />
                   </div>
-                  <ArrowRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600" />
+                  <ArrowRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-blue-600" />
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-sm font-semibold text-slate-900 truncate">
                     {action.title}
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">
+                  <p className="mt-0.5 text-xs text-slate-500 line-clamp-2 leading-relaxed">
                     {action.description}
                   </p>
                 </div>

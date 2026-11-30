@@ -36,23 +36,23 @@ function SidebarContent({
   };
 
   return (
-    <div className="flex h-full flex-col justify-between bg-white border-r border-slate-200">
+    <div className="flex h-full flex-col justify-between bg-white/95 backdrop-blur-md border-r border-slate-200/80">
       <div>
         <div className="flex items-center justify-between px-5 py-5 border-b border-slate-100">
           <Link
             href="/"
             onClick={onCloseMobile}
-            className="flex items-center gap-3 min-w-0"
+            className="flex items-center gap-3 min-w-0 group"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-600/25 ring-2 ring-indigo-50 transition-transform group-hover:scale-105">
               <Languages className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight text-slate-900 truncate">
+              <p className="text-sm font-bold tracking-tight text-slate-900 truncate">
                 Bhasha Sethu
               </p>
-              <p className="text-[11px] text-slate-500 truncate">
-                Learn Without Language Barriers.
+              <p className="text-[11px] font-medium text-slate-500 truncate">
+                Learn Without Barriers
               </p>
             </div>
           </Link>
@@ -76,15 +76,18 @@ function SidebarContent({
                 href={item.href}
                 onClick={onCloseMobile}
                 className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                  "relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all",
                   active
-                    ? "bg-blue-50 text-blue-700"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-gradient-to-r from-blue-50 to-indigo-50/70 text-blue-700 shadow-2xs ring-1 ring-blue-100"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
                 )}
               >
+                {active && (
+                  <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-blue-600" />
+                )}
                 <Icon
                   className={cn(
-                    "h-4 w-4 shrink-0",
+                    "h-4 w-4 shrink-0 transition-colors",
                     active ? "text-blue-600" : "text-slate-400"
                   )}
                 />
@@ -96,13 +99,25 @@ function SidebarContent({
       </div>
 
       <div className="p-4 border-t border-slate-100">
-        <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3">
-          <p className="text-xs font-medium text-slate-700">
-            8 Regional Languages
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500 leading-relaxed">
-            Kannada, Hindi, Tamil, Telugu, Malayalam, English (IN), Marathi, Bengali
-          </p>
+        <div className="rounded-xl bg-gradient-to-br from-slate-50 to-indigo-50/50 border border-slate-200/80 p-3.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-800">
+              8 Regional Languages
+            </p>
+            <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" title="Active" />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {["ಕನ್ನಡ", "हिन्दी", "தமிழ்", "తెలుగు", "മലയാളം", "मराठी", "বাংলা"].map(
+              (script) => (
+                <span
+                  key={script}
+                  className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 border border-slate-200/80"
+                >
+                  {script}
+                </span>
+              )
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -114,7 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex">
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:block lg:w-64">
         <SidebarContent

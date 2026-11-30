@@ -1,9 +1,64 @@
 import type { LearningDocument } from "./types";
 
+export interface AssistantTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface AssistantReply {
   answer: string;
   mode: "llm" | "extractive_local";
   provider: string;
+  warning?: string;
+}
+
+const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite-preview";
+const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+const MAX_CONTEXT_CHARS = 24000;
+
+function selectRelevantDocumentContext(
+  fullText: string,
+  question: string,
+  maxChars = MAX_CONTEXT_CHARS
+): string {
+  if (fullText.length <= maxChars) return fullText;
+
+  const introBudget = 6000;
+  const intro = fullText.slice(0, introBudget);
+  const remainder = fullText.slice(introBudget);
+
+  // Split remainder into ~1500-char chunks to score against query keywords
+  const chunkSize = 1500;
+  const chunks: Array<{ index: number; text: string; score: number }> = [];
+  const qWords = question
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+
+  for (let i = 0; i < remainder.length; i += chunkSize) {
+    const slice = remainder.slice(i, i + chunkSize);
+    const lower = slice.toLowerCase();
+    const score = qWords.reduce((acc, w) => acc + (lower.includes(w) ? 1 : 0), 0);
+    chunks.push({ index: i, text: slice, score });
+  }
+
+  const remainingBudget = maxChars - introBudget - 120;
+  const maxChunks = Math.max(1, Math.floor(remainingBudget / chunkSize));
+  const hasMatches = chunks.some((c) => c.score > 0);
+
+  const selected = hasMatches
+    ? [...chunks]
+        .sort((a, b) => b.score - a.score || a.index - b.index)
+        .slice(0, maxChunks)
+        .sort((a, b) => a.index - b.index)
+    : chunks.filter(
+        (_, idx) => idx % Math.max(1, Math.floor(chunks.length / maxChunks)) === 0
+      ).slice(0, maxChunks);
+
+  const body = selected.map((c) => c.text).join("\n...\n");
+  return `${intro}\n...\n${body}`.slice(0, maxChars);
 }
 
 function runLocalExtractiveAssistant(
@@ -129,48 +184,108 @@ function runLocalExtractiveAssistant(
   };
 }
 
+async function callOpenAICompatibleChat(params: {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  history: AssistantTurn[];
+  userPrompt: string;
+}): Promise<{ text?: string; error?: string }> {
+  try {
+    const res = await fetch(params.endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: params.model,
+        messages: [
+          { role: "system", content: params.systemPrompt },
+          ...params.history.map((m) => ({ role: m.role, content: m.content })),
+          { role: "user", content: params.userPrompt },
+        ],
+        temperature: 0.2,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      return { error: `HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ""}` };
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = json.choices?.[0]?.message?.content?.trim();
+    return text ? { text } : { error: "Empty response from provider." };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Network error contacting provider.",
+    };
+  }
+}
+
 export async function generateGroundedAnswer(
   doc: LearningDocument,
   question: string,
-  preferredProvider: "auto" | "openai" | "gemini" | "groq" | "local" = "auto"
+  preferredProvider: "auto" | "openai" | "gemini" | "groq" | "local" = "auto",
+  history: AssistantTurn[] = []
 ): Promise<AssistantReply> {
   if (preferredProvider === "local") {
     return runLocalExtractiveAssistant(doc, question);
   }
 
+  const trimmedHistory = history
+    .filter((h) => h && (h.role === "user" || h.role === "assistant") && h.content?.trim())
+    .slice(-6);
+
+  const selectedContext = selectRelevantDocumentContext(doc.fullText, question);
   const systemPrompt = `You are Bhasha Sethu's Learning Assistant.
 STRICT GROUNDING RULES:
 1. Answer ONLY using the provided learning material below.
 2. Do NOT invent facts, examples, or external references not supported by the material.
 3. If the material does not contain enough information to answer, state that clearly.
 4. Support multilingual requests (e.g., explaining in simple Kannada, Hindi, Tamil, Telugu, Malayalam, Marathi, Bengali, or Indian English) while staying faithful to the source content.
-5. Keep formatting clean with Markdown headings and bullet points.`;
+5. Keep formatting clean with Markdown headings and bullet points.
 
-  const contextBlock = `Title: ${doc.title}
+LEARNING MATERIAL:
+Title: ${doc.title}
 Language: ${doc.language}
 Source Type: ${doc.sourceType}
 Content:
-${doc.fullText.slice(0, 24000)}`;
+${selectedContext}`;
 
+  const userPrompt = question;
   const openaiKey = process.env.OPENAI_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
   const groqKey = process.env.GROQ_API_KEY;
+  const providerErrors: string[] = [];
 
   if ((preferredProvider === "gemini" || preferredProvider === "auto") && geminiKey) {
+    const geminiModel = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
     try {
+      const geminiContents = [
+        ...trimmedHistory.map((h) => ({
+          role: h.role === "assistant" ? "model" : "user",
+          parts: [{ text: h.content }],
+        })),
+        {
+          role: "user",
+          parts: [{ text: userPrompt }],
+        },
+      ];
+
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: `${contextBlock}\n\nUser Question: ${question}` }],
-              },
-            ],
+            contents: geminiContents,
           }),
           signal: AbortSignal.timeout(30000),
         }
@@ -181,77 +296,60 @@ ${doc.fullText.slice(0, 24000)}`;
         };
         const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
         if (text) {
-          return { answer: text, mode: "llm", provider: "Gemini" };
+          return { answer: text, mode: "llm", provider: `Gemini (${geminiModel})` };
         }
+        providerErrors.push(`Gemini (${geminiModel}): empty response`);
+      } else {
+        const errBody = await res.text().catch(() => "");
+        providerErrors.push(
+          `Gemini (${geminiModel}): HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ""}`
+        );
       }
-    } catch {
-      // Fall through to next provider
+    } catch (err) {
+      providerErrors.push(
+        `Gemini (${geminiModel}): ${err instanceof Error ? err.message : "request failed"}`
+      );
     }
   }
 
   if ((preferredProvider === "openai" || preferredProvider === "auto") && openaiKey) {
-    try {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: `${contextBlock}\n\nUser Question: ${question}` },
-          ],
-          temperature: 0.2,
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const text = json.choices?.[0]?.message?.content?.trim();
-        if (text) {
-          return { answer: text, mode: "llm", provider: "OpenAI" };
-        }
-      }
-    } catch {
-      // Fall through
+    const openaiModel = process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL;
+    const result = await callOpenAICompatibleChat({
+      endpoint: "https://api.openai.com/v1/chat/completions",
+      apiKey: openaiKey,
+      model: openaiModel,
+      systemPrompt,
+      history: trimmedHistory,
+      userPrompt,
+    });
+    if (result.text) {
+      return { answer: result.text, mode: "llm", provider: `OpenAI (${openaiModel})` };
     }
+    if (result.error) providerErrors.push(`OpenAI: ${result.error}`);
   }
 
   if ((preferredProvider === "groq" || preferredProvider === "auto") && groqKey) {
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: `${contextBlock}\n\nUser Question: ${question}` },
-          ],
-          temperature: 0.2,
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const text = json.choices?.[0]?.message?.content?.trim();
-        if (text) {
-          return { answer: text, mode: "llm", provider: "Groq" };
-        }
-      }
-    } catch {
-      // Fall through
+    const groqModel = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+    const result = await callOpenAICompatibleChat({
+      endpoint: "https://api.groq.com/openai/v1/chat/completions",
+      apiKey: groqKey,
+      model: groqModel,
+      systemPrompt,
+      history: trimmedHistory,
+      userPrompt,
+    });
+    if (result.text) {
+      return { answer: result.text, mode: "llm", provider: `Groq (${groqModel})` };
     }
+    if (result.error) providerErrors.push(`Groq: ${result.error}`);
   }
 
-  return runLocalExtractiveAssistant(doc, question);
+  const fallback = runLocalExtractiveAssistant(doc, question);
+  if (providerErrors.length > 0) {
+    return {
+      ...fallback,
+      warning: `Fell back to Local Extractive Mode (${providerErrors.join("; ")})`,
+    };
+  }
+  return fallback;
 }

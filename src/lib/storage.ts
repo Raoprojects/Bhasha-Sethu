@@ -46,9 +46,15 @@ async function readLocalDocuments(): Promise<LearningDocument[]> {
   }
 }
 
-async function writeLocalDocuments(docs: LearningDocument[]): Promise<void> {
+async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
   await ensureDataDirs();
-  await fs.writeFile(DOCS_FILE, JSON.stringify(docs, null, 2), "utf-8");
+  const tmpPath = `${filePath}.${Date.now()}-${Math.random().toString(36).slice(2, 7)}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+  await fs.rename(tmpPath, filePath);
+}
+
+async function writeLocalDocuments(docs: LearningDocument[]): Promise<void> {
+  await writeJsonAtomic(DOCS_FILE, docs);
 }
 
 function mapRowToDocument(row: Record<string, unknown>): LearningDocument {
@@ -169,19 +175,36 @@ export async function saveDocument(
 export async function deleteDocument(id: string): Promise<boolean> {
   const existing = await getDocument(id);
   const supabase = getSupabaseClient();
+  let deletedFromSupabase = false;
+
   if (supabase) {
     const { error } = await supabase.from("documents").delete().eq("id", id);
-    if (!error) return true;
+    if (!error) {
+      deletedFromSupabase = true;
+      if (existing?.mediaUrl) {
+        const storageName = path.basename(existing.mediaUrl.split("?")[0]);
+        if (storageName) {
+          await supabase.storage
+            .from("bhasha-sethu-media")
+            .remove([storageName])
+            .catch(() => {});
+        }
+      }
+    }
   }
-  const docs = await readLocalDocuments();
-  const filtered = docs.filter((d) => d.id !== id);
-  if (filtered.length === docs.length) return false;
-  await writeLocalDocuments(filtered);
 
-  if (existing?.mediaUrl?.startsWith("/api/media/")) {
-    const filename = existing.mediaUrl.replace("/api/media/", "");
-    const safeName = path.basename(filename);
-    await fs.rm(path.join(UPLOADS_DIR, safeName), { force: true }).catch(() => {});
+  if (!deletedFromSupabase) {
+    const docs = await readLocalDocuments();
+    const filtered = docs.filter((d) => d.id !== id);
+    if (filtered.length === docs.length) return false;
+    await writeLocalDocuments(filtered);
+  }
+
+  if (existing?.mediaUrl) {
+    const safeName = path.basename(existing.mediaUrl.split("?")[0]);
+    if (safeName) {
+      await fs.rm(path.join(UPLOADS_DIR, safeName), { force: true }).catch(() => {});
+    }
   }
   return true;
 }
@@ -233,8 +256,7 @@ export async function saveSettings(
 ): Promise<AppSettings> {
   const current = await getSettings();
   const next = { ...current, ...partial };
-  await ensureDataDirs();
-  await fs.writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2), "utf-8");
+  await writeJsonAtomic(SETTINGS_FILE, next);
   return next;
 }
 

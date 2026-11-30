@@ -13,6 +13,57 @@ const MIME_MAP: Record<string, string> = {
   ".webm": "audio/webm",
 };
 
+function streamToWebReadable(stream: fs.ReadStream): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      stream.on("data", (chunk) =>
+        controller.enqueue(typeof chunk === "string" ? Buffer.from(chunk) : chunk)
+      );
+      stream.on("end", () => controller.close());
+      stream.on("error", (err) => controller.error(err));
+    },
+    cancel() {
+      stream.destroy();
+    },
+  });
+}
+
+function parseByteRange(
+  rangeHeader: string,
+  fileSize: number
+): { start: number; end: number } | null {
+  const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+  if (!match) return null;
+
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return null;
+
+  let start: number;
+  let end: number;
+
+  if (!rawStart) {
+    const suffixLength = Number(rawEnd);
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null;
+    start = Math.max(0, fileSize - suffixLength);
+    end = fileSize - 1;
+  } else {
+    start = Number(rawStart);
+    end = rawEnd ? Math.min(Number(rawEnd), fileSize - 1) : fileSize - 1;
+  }
+
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    start >= fileSize ||
+    end < start
+  ) {
+    return null;
+  }
+
+  return { start, end };
+}
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ filename: string }> }
@@ -27,23 +78,21 @@ export async function GET(
     const range = req.headers.get("range");
 
     if (range) {
-      const parts = range.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+      const parsed = parseByteRange(range, stat.size);
+      if (!parsed) {
+        return new NextResponse(null, {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${stat.size}`,
+          },
+        });
+      }
+
+      const { start, end } = parsed;
       const chunkSize = end - start + 1;
       const stream = fs.createReadStream(filePath, { start, end });
-      const webStream = new ReadableStream({
-        start(controller) {
-          stream.on("data", (chunk) => controller.enqueue(chunk));
-          stream.on("end", () => controller.close());
-          stream.on("error", (err) => controller.error(err));
-        },
-        cancel() {
-          stream.destroy();
-        },
-      });
 
-      return new NextResponse(webStream, {
+      return new NextResponse(streamToWebReadable(stream), {
         status: 206,
         headers: {
           "Content-Range": `bytes ${start}-${end}/${stat.size}`,
@@ -54,8 +103,8 @@ export async function GET(
       });
     }
 
-    const buffer = await fsPromises.readFile(filePath);
-    return new NextResponse(buffer, {
+    const stream = fs.createReadStream(filePath);
+    return new NextResponse(streamToWebReadable(stream), {
       status: 200,
       headers: {
         "Content-Length": String(stat.size),

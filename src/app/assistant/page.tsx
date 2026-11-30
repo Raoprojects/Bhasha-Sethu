@@ -22,6 +22,7 @@ interface ChatMessage {
   content: string;
   mode?: "llm" | "extractive_local";
   provider?: string;
+  warning?: string;
 }
 
 const QUICK_PROMPTS = [
@@ -45,7 +46,23 @@ function AssistantInner() {
   const [docsLoading, setDocsLoading] = useState(true);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [ttsRate, setTtsRate] = useState(1);
+  const [ttsPitch, setTtsPitch] = useState(1);
   const msgCounterRef = useRef(0);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((data) => {
+        if (typeof data?.settings?.ttsRate === "number") {
+          setTtsRate(data.settings.ttsRate);
+        }
+        if (typeof data?.settings?.ttsPitch === "number") {
+          setTtsPitch(data.settings.ttsPitch);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetch("/api/documents")
@@ -77,10 +94,17 @@ function AssistantInner() {
     setLoading(true);
 
     try {
+      const historyPayload = messages
+        .slice(-6)
+        .map((m) => ({ role: m.role, content: m.content }));
       const res = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ documentId: selectedId, question: promptText.trim() }),
+        body: JSON.stringify({
+          documentId: selectedId,
+          question: promptText.trim(),
+          history: historyPayload,
+        }),
       });
       const data = await res.json();
       msgCounterRef.current += 1;
@@ -90,6 +114,7 @@ function AssistantInner() {
         content: data.answer || data.error || "Unable to generate a response.",
         mode: data.mode,
         provider: data.provider,
+        warning: data.warning,
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch {
@@ -119,6 +144,8 @@ function AssistantInner() {
       msg.content.replace(/[#*_>`]/g, "")
     );
     utterance.lang = getLanguageMeta(selectedDoc?.language).speechLocale || "en-IN";
+    utterance.rate = ttsRate;
+    utterance.pitch = ttsPitch;
     utterance.onend = () => setSpeakingId(null);
     utterance.onerror = () => setSpeakingId(null);
     setSpeakingId(msg.id);
@@ -258,6 +285,7 @@ function AssistantInner() {
                     <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-200/70">
                       <span className="text-[11px] text-slate-500">
                         {msg.provider || "Assistant"}
+                        {msg.warning ? ` · ${msg.warning}` : ""}
                       </span>
                       <button
                         type="button"

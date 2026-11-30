@@ -48,8 +48,240 @@ function decodeHtmlEntities(str: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)));
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(Number(num)));
+}
+
+function extractJsonArrayAfterKey(source: string, key: string): string | null {
+  const keyIdx = source.indexOf(key);
+  if (keyIdx === -1) return null;
+  const startIdx = source.indexOf("[", keyIdx + key.length);
+  if (startIdx === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (ch === "[") depth++;
+      else if (ch === "]") {
+        depth--;
+        if (depth === 0) {
+          return source.slice(startIdx, i + 1);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function stripCaptionTags(raw: string): string {
+  return decodeHtmlEntities(
+    raw.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseYouTubeCaptionPayload(
+  payload: string,
+  isAsr: boolean
+): TranscriptSegment[] {
+  const trimmed = payload.trim();
+  if (!trimmed) return [];
+  const confidence = isAsr ? 0.82 : 0.96;
+
+  // Handle YouTube json3 caption format if returned
+  if (trimmed.startsWith("{")) {
+    try {
+      const json = JSON.parse(trimmed) as {
+        events?: Array<{
+          tStartMs?: number;
+          dDurationMs?: number;
+          segs?: Array<{ utf8?: string }>;
+        }>;
+      };
+      const segments: TranscriptSegment[] = [];
+      let idx = 1;
+      for (const ev of json.events || []) {
+        if (typeof ev.tStartMs !== "number" || !Array.isArray(ev.segs)) continue;
+        const rawText = ev.segs
+          .map((s) => s.utf8 || "")
+          .join("")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!rawText) continue;
+        const start = Number((ev.tStartMs / 1000).toFixed(2));
+        const dur = typeof ev.dDurationMs === "number" ? ev.dDurationMs / 1000 : 2;
+        segments.push({
+          id: `yt-${idx++}`,
+          start,
+          end: Number((start + dur).toFixed(2)),
+          text: rawText,
+          confidence,
+        });
+      }
+      if (segments.length > 0) return segments;
+    } catch {
+      // Fall through to XML parsers
+    }
+  }
+
+  const segments: TranscriptSegment[] = [];
+  const textRegex = /<text start="([\d.]+)"(?:\s+dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g;
+  let m: RegExpExecArray | null;
+  let idx = 1;
+  while ((m = textRegex.exec(payload)) !== null) {
+    const start = Number(m[1]);
+    const dur = m[2] ? Number(m[2]) : 2;
+    const rawText = stripCaptionTags(m[3]);
+    if (rawText) {
+      segments.push({
+        id: `yt-${idx++}`,
+        start,
+        end: Number((start + dur).toFixed(2)),
+        text: rawText,
+        confidence,
+      });
+    }
+  }
+  if (segments.length > 0) return segments;
+
+  // Fallback for YouTube srv3 (<p t="ms" d="ms">...<s>...</s>...</p>) format
+  const srv3Regex = /<p\b([^>]*)>([\s\S]*?)<\/p>/g;
+  while ((m = srv3Regex.exec(payload)) !== null) {
+    const attrs = m[1];
+    const tMatch = attrs.match(/\bt="(\d+)"/);
+    if (!tMatch) continue;
+    const dMatch = attrs.match(/\bd="(\d+)"/);
+    const start = Number((Number(tMatch[1]) / 1000).toFixed(2));
+    const dur = dMatch ? Number(dMatch[1]) / 1000 : 2;
+    const rawText = stripCaptionTags(m[2]);
+    if (rawText) {
+      segments.push({
+        id: `yt-${idx++}`,
+        start,
+        end: Number((start + dur).toFixed(2)),
+        text: rawText,
+        confidence,
+      });
+    }
+  }
+
+  return segments;
+}
+
+interface RawCaptionTrack {
+  baseUrl: string;
+  languageCode: string;
+  name?: { simpleText?: string };
+  kind?: string;
+}
+
+async function fetchInnerTubeCaptionTracks(
+  videoId: string
+): Promise<RawCaptionTrack[] | null> {
+  try {
+    const res = await fetch(
+      "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent":
+            "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: "ANDROID",
+              clientVersion: "20.10.38",
+            },
+          },
+          videoId,
+        }),
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      captions?: {
+        playerCaptionsTracklistRenderer?: {
+          captionTracks?: RawCaptionTrack[];
+        };
+      };
+    };
+    const tracks = data.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    return Array.isArray(tracks) && tracks.length > 0 ? tracks : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchHtmlCaptionTracks(
+  canonicalUrl: string
+): Promise<RawCaptionTrack[] | null> {
+  try {
+    const watchRes = await fetch(canonicalUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!watchRes.ok) return null;
+    const html = await watchRes.text();
+    const captionTracksJson = extractJsonArrayAfterKey(html, '"captionTracks":');
+    if (!captionTracksJson) return null;
+    const tracks = JSON.parse(captionTracksJson) as RawCaptionTrack[];
+    return Array.isArray(tracks) && tracks.length > 0 ? tracks : null;
+  } catch {
+    return null;
+  }
+}
+
+async function downloadAndParseTrack(
+  track: RawCaptionTrack
+): Promise<TranscriptSegment[]> {
+  const isAsr = track.kind === "asr";
+  const candidateUrls = [track.baseUrl];
+  if (!track.baseUrl.includes("fmt=json3")) {
+    const urlObj = new URL(track.baseUrl);
+    urlObj.searchParams.set("fmt", "json3");
+    candidateUrls.push(urlObj.toString());
+  }
+
+  for (const url of candidateUrls) {
+    try {
+      const captionRes = await fetch(url, {
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!captionRes.ok) continue;
+      const payload = await captionRes.text();
+      if (!payload.trim()) continue;
+      const parsed = parseYouTubeCaptionPayload(payload, isAsr);
+      if (parsed.length > 0) return parsed;
+    } catch {
+      // Try next candidate URL
+    }
+  }
+  return [];
 }
 
 export async function fetchYouTubeInfo(
@@ -102,35 +334,12 @@ export async function fetchYouTubeInfo(
     const thumbnailUrl =
       oembed.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
-    // Attempt to fetch public caption tracks from the public watch page
-    const watchRes = await fetch(canonicalUrl, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-      signal: AbortSignal.timeout(12000),
-    });
+    // Prefer InnerTube Android player captionTracks (watch-page baseUrl often returns 0 bytes without session POT)
+    const tracks =
+      (await fetchInnerTubeCaptionTracks(videoId)) ||
+      (await fetchHtmlCaptionTracks(canonicalUrl));
 
-    if (!watchRes.ok) {
-      return {
-        valid: true,
-        videoId,
-        canonicalUrl,
-        title,
-        authorName: oembed.author_name,
-        thumbnailUrl,
-        captionsAvailable: false,
-        segments: [],
-        fullText: "",
-        error: "Video metadata loaded, but public captions could not be accessed.",
-        errorCode: "NO_CAPTIONS",
-      };
-    }
-
-    const html = await watchRes.text();
-    const captionMatch = html.match(/"captionTracks":(\[.*?\])/);
-    if (!captionMatch) {
+    if (!tracks || tracks.length === 0) {
       return {
         valid: true,
         videoId,
@@ -147,29 +356,6 @@ export async function fetchYouTubeInfo(
       };
     }
 
-    const tracks = JSON.parse(captionMatch[1]) as Array<{
-      baseUrl: string;
-      languageCode: string;
-      name?: { simpleText?: string };
-      kind?: string;
-    }>;
-
-    if (!tracks || tracks.length === 0) {
-      return {
-        valid: true,
-        videoId,
-        canonicalUrl,
-        title,
-        authorName: oembed.author_name,
-        thumbnailUrl,
-        captionsAvailable: false,
-        segments: [],
-        fullText: "",
-        error: "This video has empty caption tracks.",
-        errorCode: "NO_CAPTIONS",
-      };
-    }
-
     const selectedTrack =
       (preferredLang !== "auto"
         ? tracks.find((t) => t.languageCode?.startsWith(preferredLang))
@@ -177,31 +363,7 @@ export async function fetchYouTubeInfo(
       tracks.find((t) => t.kind !== "asr") ||
       tracks[0];
 
-    const captionRes = await fetch(selectedTrack.baseUrl, {
-      signal: AbortSignal.timeout(10000),
-    });
-    const xml = await captionRes.text();
-
-    const segments: TranscriptSegment[] = [];
-    const regex = /<text start="([\d.]+)" dur="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/g;
-    let m: RegExpExecArray | null;
-    let idx = 1;
-    while ((m = regex.exec(xml)) !== null) {
-      const start = Number(m[1]);
-      const dur = Number(m[2]);
-      const rawText = decodeHtmlEntities(m[3].replace(/<[^>]+>/g, " "))
-        .replace(/\s+/g, " ")
-        .trim();
-      if (rawText) {
-        segments.push({
-          id: `yt-${idx++}`,
-          start,
-          end: Number((start + dur).toFixed(2)),
-          text: rawText,
-          confidence: selectedTrack.kind === "asr" ? 0.82 : 0.96,
-        });
-      }
-    }
+    const segments = await downloadAndParseTrack(selectedTrack);
 
     if (segments.length === 0) {
       return {

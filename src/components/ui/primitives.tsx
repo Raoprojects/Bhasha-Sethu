@@ -11,13 +11,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = "primary", size = "md", ...props }, ref) => {
     const variants: Record<NonNullable<ButtonProps["variant"]>, string> = {
       primary:
-        "bg-blue-600 text-white hover:bg-blue-700 shadow-xs border border-transparent",
+        "bg-gradient-to-b from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-sm shadow-blue-600/15 border border-blue-600/20 active:scale-[0.99]",
       secondary:
-        "bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200",
+        "bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/80 active:scale-[0.99]",
       outline:
-        "bg-white text-slate-700 hover:bg-slate-50 border border-slate-200 shadow-2xs",
+        "bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300 border border-slate-200 shadow-2xs active:scale-[0.99]",
       ghost: "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-      danger: "bg-red-600 text-white hover:bg-red-700 border border-transparent",
+      danger: "bg-red-600 text-white hover:bg-red-700 shadow-xs border border-transparent active:scale-[0.99]",
     };
 
     const sizes: Record<NonNullable<ButtonProps["size"]>, string> = {
@@ -49,7 +49,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-slate-200 bg-white shadow-xs",
+        "rounded-2xl border border-slate-200/85 bg-white/95 shadow-[0_1px_3px_rgba(15,23,42,0.04)]",
         className
       )}
       {...props}
@@ -75,7 +75,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
         styles[variant],
         className
       )}

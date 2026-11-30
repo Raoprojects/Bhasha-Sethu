@@ -15,7 +15,7 @@ export function getFfmpegPath(): string | null {
   return null;
 }
 
-export async function probeMediaDuration(filePath: string): Promise<number | undefined> {
+export async function probeExactMediaDuration(filePath: string): Promise<number | undefined> {
   const ffmpegPath = getFfmpegPath();
   if (!ffmpegPath) return undefined;
 
@@ -33,8 +33,13 @@ export async function probeMediaDuration(filePath: string): Promise<number | und
     const hrs = Number(match[1]);
     const mins = Number(match[2]);
     const secs = Number(match[3]);
-    return Math.round(hrs * 3600 + mins * 60 + secs);
+    return hrs * 3600 + mins * 60 + secs;
   }
+}
+
+export async function probeMediaDuration(filePath: string): Promise<number | undefined> {
+  const exact = await probeExactMediaDuration(filePath);
+  return typeof exact === "number" ? Math.round(exact) : undefined;
 }
 
 export async function extractAudioForWhisper(
@@ -76,6 +81,92 @@ export async function extractAudioForWhisper(
       await fs.rm(outPath, { force: true }).catch(() => {});
     },
   };
+}
+
+export interface AudioChunk {
+  audioPath: string;
+  offsetSeconds: number;
+}
+
+const MAX_DIRECT_WHISPER_BYTES = 20 * 1024 * 1024; // Keep comfortable headroom below 25 MB API limit
+const CHUNK_DURATION_SECONDS = 1200; // 20 min @ 64 kbps ~= 9.6 MB per chunk
+
+export async function splitAudioIntoChunks(
+  audioPath: string
+): Promise<{ chunks: AudioChunk[]; cleanup: () => Promise<void> }> {
+  const stat = await fs.stat(audioPath);
+  if (stat.size <= MAX_DIRECT_WHISPER_BYTES) {
+    return {
+      chunks: [{ audioPath, offsetSeconds: 0 }],
+      cleanup: async () => {},
+    };
+  }
+
+  const ffmpegPath = getFfmpegPath();
+  if (!ffmpegPath) {
+    return {
+      chunks: [{ audioPath, offsetSeconds: 0 }],
+      cleanup: async () => {},
+    };
+  }
+
+  const chunkDir = await fs.mkdtemp(path.join(os.tmpdir(), "bhasha-sethu-chunks-"));
+  const outPattern = path.join(chunkDir, "chunk-%03d.mp3");
+  const isMp3 = path.extname(audioPath).toLowerCase() === ".mp3";
+  const codecArgs = isMp3
+    ? ["-c", "copy"]
+    : ["-acodec", "libmp3lame", "-ar", "16000", "-ac", "1", "-b:a", "64k"];
+
+  try {
+    await execFileAsync(
+      ffmpegPath,
+      [
+        "-y",
+        "-i",
+        audioPath,
+        "-vn",
+        "-f",
+        "segment",
+        "-segment_time",
+        String(CHUNK_DURATION_SECONDS),
+        ...codecArgs,
+        outPattern,
+      ],
+      { timeout: 180000 }
+    );
+
+    const files = (await fs.readdir(chunkDir))
+      .filter((f) => f.startsWith("chunk-") && f.endsWith(".mp3"))
+      .sort();
+
+    if (files.length === 0) {
+      return {
+        chunks: [{ audioPath, offsetSeconds: 0 }],
+        cleanup: async () => {
+          await fs.rm(chunkDir, { recursive: true, force: true }).catch(() => {});
+        },
+      };
+    }
+
+    const chunks: AudioChunk[] = [];
+    let offset = 0;
+    for (const file of files) {
+      const chunkPath = path.join(chunkDir, file);
+      chunks.push({ audioPath: chunkPath, offsetSeconds: Number(offset.toFixed(2)) });
+      const dur = await probeExactMediaDuration(chunkPath);
+      offset += typeof dur === "number" && dur > 0 ? dur : CHUNK_DURATION_SECONDS;
+    }
+
+    return {
+      chunks,
+      cleanup: async () => {
+        await fs.rm(chunkDir, { recursive: true, force: true }).catch(() => {});
+      },
+    };
+  } catch (err) {
+    await fs.rm(chunkDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 export async function extractTextFromPdfBuffer(

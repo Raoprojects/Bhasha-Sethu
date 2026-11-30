@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { extractAudioForWhisper } from "@/lib/media";
@@ -14,9 +16,9 @@ export async function POST(
     return NextResponse.json({ error: "Document not found." }, { status: 404 });
   }
 
-  if (!doc.mediaUrl || !doc.mediaUrl.startsWith("/api/media/")) {
+  if (!doc.mediaUrl) {
     return NextResponse.json(
-      { error: "No local media file is attached to this document for re-transcription." },
+      { error: "No media file is attached to this document for re-transcription." },
       { status: 400 }
     );
   }
@@ -28,14 +30,39 @@ export async function POST(
   };
 
   const startedAt = Date.now();
-  const filename = doc.mediaUrl.replace("/api/media/", "");
-  const localPath = getLocalMediaPath(path.basename(filename));
   const settings = await getSettings();
 
-  let cleanup = async () => {};
+  let cleanupDownload = async () => {};
+  let cleanupAudio = async () => {};
   try {
-    const extracted = await extractAudioForWhisper(localPath);
-    cleanup = extracted.cleanup;
+    let sourcePath: string;
+    if (doc.mediaUrl.startsWith("/api/media/")) {
+      const filename = doc.mediaUrl.replace("/api/media/", "");
+      sourcePath = getLocalMediaPath(path.basename(filename));
+    } else if (/^https?:\/\//i.test(doc.mediaUrl)) {
+      const mediaRes = await fetch(doc.mediaUrl, { signal: AbortSignal.timeout(60000) });
+      if (!mediaRes.ok) {
+        return NextResponse.json(
+          { error: `Failed to fetch stored media file (HTTP ${mediaRes.status}).` },
+          { status: 422 }
+        );
+      }
+      const ext = path.extname(doc.mediaUrl.split("?")[0]) || `.${doc.fileType.toLowerCase() || "mp3"}`;
+      const tmpDownload = path.join(os.tmpdir(), `bhasha-sethu-retry-${Date.now()}${ext}`);
+      await fs.writeFile(tmpDownload, Buffer.from(await mediaRes.arrayBuffer()));
+      sourcePath = tmpDownload;
+      cleanupDownload = async () => {
+        await fs.rm(tmpDownload, { force: true }).catch(() => {});
+      };
+    } else {
+      return NextResponse.json(
+        { error: "Unsupported media URL for re-transcription." },
+        { status: 400 }
+      );
+    }
+
+    const extracted = await extractAudioForWhisper(sourcePath);
+    cleanupAudio = extracted.cleanup;
 
     const stt = await transcribeWithWhisper(extracted.audioPath, {
       language: body.language || doc.language,
@@ -71,6 +98,7 @@ export async function POST(
 
     return NextResponse.json({ document: updated });
   } finally {
-    await cleanup();
+    await cleanupAudio();
+    await cleanupDownload();
   }
 }
